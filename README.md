@@ -1,75 +1,112 @@
-# Nuxt Minimal Starter
+# Lamar — Security-Focused Authentication & Job Application Tracker
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+**Lamar** is a full-stack security portfolio project built with **Nuxt 4**, **TypeScript**, **MariaDB**, and **Redis**. Rather than focusing on complex business features, it demonstrates practical, defense-in-depth web application security controls around a clean authentication flow and a user-scoped job application tracker.
 
-## Setup
+---
 
-Make sure to install dependencies:
+## Security Architecture & Implemented Controls
 
-```bash
-# npm
-npm install
+### 1. Password Cryptography & Timing-Safe Login
+- **Argon2id Hashing**: Passwords are hashed using `@node-rs/argon2` (`Algorithm.Argon2id`, `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`).
+- **Timing-Attack Mitigation**: During login, unknown email addresses are verified against a precomputed `DUMMY_PASSWORD_HASH` so response times remain consistent and do not leak account existence.
 
-# pnpm
-pnpm install
+### 2. Token & Session Security
+- **High-Entropy Tokens**: Session and email verification tokens are generated with 32 cryptographically random bytes (`crypto.randomBytes(32)`, 256-bit entropy).
+- **Hashed Storage**: Plaintext tokens are never stored in the database; only their **SHA-256 digests** are persisted in `sessions` and `email_verification_tokens`.
+- **Hardened Session Cookies**: Sessions use `HttpOnly`, `SameSite=Lax`, and `Secure` (in production) cookies (`lamar_session`, 7-day default lifetime) backed by server-side expiration, revocation (`revoked_at`), and email-verification checks.
 
-# yarn
-yarn install
+### 3. Bot Protection (Cloudflare Turnstile)
+- Integrated on registration, login, and verification-resend forms via `@nuxtjs/turnstile`.
+- Server-side verification against Cloudflare's `siteverify` endpoint validates `success`, `hostname` (`expectedHostname`), and route-specific `action` (`register`, `login`, `resend_verification`).
 
-# bun
-bun install
+### 4. Distributed Rate Limiting (Redis)
+- Powered by `ioredis` (`enableOfflineQueue: false`) and `rate-limiter-flexible` (`RateLimiterRedis`).
+- **Fail-Closed Behavior**: Auth endpoints return `503 Service temporarily unavailable` if Redis is unreachable rather than bypassing brute-force protection.
+- **Per-IP & Per-Account Limits** (15-minute window / 15-minute block):
+  - Registration: `5` attempts per IP
+  - Login: `10` attempts per IP and `5` attempts per SHA-256-hashed email (email counter resets on successful login)
+  - Resend Verification: `3` attempts per IP and `3` attempts per SHA-256-hashed email
+- Returns `Retry-After` headers and persists a client-side countdown state on login.
+
+### 5. CSRF Protection
+- Dedicated Nitro server middleware (`server/middleware/csrf.ts`) inspects all state-changing `/api/*` requests (`POST`, `PUT`, `DELETE`, etc.) and enforces an exact `Origin` match against the configured `appUrl`.
+
+### 6. Transactional Email Verification & Anti-Enumeration
+- Verification and token rotation execute inside database transactions with `SELECT ... FOR UPDATE` row locking to prevent race conditions.
+- Tokens expire after 30 minutes, and requesting a new verification link revokes prior unused tokens.
+- The resend-verification endpoint returns a generic response regardless of account existence or verification state.
+
+### 7. Input Validation & Authorization
+- Shared **Zod** schemas (`shared/schemas/`) validate payloads on both client and server.
+- Protected endpoints enforce `requireAuth(event)` and scope all CRUD queries with `WHERE id = ? AND user_id = ?` to prevent IDOR.
+
+---
+
+## Tech Stack
+
+- **Framework**: Nuxt 4, Vue 3, TypeScript
+- **UI**: Nuxt UI 4, Tailwind CSS 4
+- **Validation**: Zod
+- **Database**: MariaDB / MySQL (`mysql2`)
+- **Cache & Rate Limiting**: Redis (`ioredis`, `rate-limiter-flexible`)
+- **Security**: `@node-rs/argon2`, `@nuxtjs/turnstile`, Node.js `node:crypto`
+- **Email**: Nodemailer
+
+---
+
+## Roadmap
+
+- [ ] **TOTP Two-Factor Authentication (2FA)**: RFC 6238 authenticator setup with QR code, **AES-256-GCM** encrypted TOTP secrets at rest, Redis-backed pending MFA login challenge, and hashed backup recovery codes.
+- [ ] **Password Reset Flow**: Tokenized forgot/reset password flow protected by Turnstile (`forgot_password`) and rate limiting.
+- [ ] **Hardening & Cleanup**: Add rate limiting to email verification endpoints and restrict/remove development test routes (`db-test`, `redis-test`, `hash-test`).
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Node.js (LTS recommended)
+- MariaDB (or MySQL)
+- Redis
+- Local SMTP server for development (e.g., Mailpit on port `1025`)
+- Cloudflare Turnstile site key & secret key
+
+### Setup
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+
+2. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Fill in your local database, Redis, SMTP, app URL, and Turnstile credentials in `.env`.
+   > `.env` is ignored by Git—never commit real secrets or API keys.
+
+3. **Start the development server:**
+   ```bash
+   npm run dev
+   ```
+   The app will be available at `http://localhost:3000`.
+
+---
+
+## Project Structure
+
+```text
+├── app/
+│   ├── components/       # UI components (ApplicationForm, UserMenu)
+│   ├── composables/      # Auth state & rate-limit countdown composables
+│   ├── layouts/          # Default and auth layouts
+│   ├── middleware/       # Route guards (auth, guest)
+│   └── pages/            # Login, register, email verification, dashboard
+├── server/
+│   ├── api/              # Auth & job application API endpoints
+│   ├── middleware/       # Origin-based CSRF protection
+│   └── utils/            # Argon2id, tokens, sessions, Redis, rate-limit, Turnstile, DB, mail
+└── shared/
+    ├── schemas/          # Shared Zod validation schemas
+    └── types/            # Shared TypeScript interfaces
 ```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
