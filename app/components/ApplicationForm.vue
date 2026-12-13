@@ -11,12 +11,24 @@ const props = defineProps<{
   isSubmitting: boolean;
 }>();
 
+const today = () => new Date().toISOString().slice(0, 10);
+
 const form = reactive<Application>({
   company: props.initialData?.company ?? "",
   position: props.initialData?.position ?? "",
-  appliedDate: props.initialData?.appliedDate ?? "",
+  appliedDate: props.initialData?.appliedDate ?? today(),
   status: props.initialData?.status ?? "Applied",
 });
+
+watch(
+  () => props.initialData,
+  (next) => {
+    form.company = next?.company ?? "";
+    form.position = next?.position ?? "";
+    form.appliedDate = next?.appliedDate ?? today();
+    form.status = next?.status ?? "Applied";
+  },
+);
 
 const emit = defineEmits<{
   submit: [data: Application];
@@ -31,47 +43,61 @@ const onSubmit = (event: FormSubmitEvent<Application>) => {
 <template>
   <UForm
     :state="form"
+    :schema="applicationSchema"
     class="space-y-4"
     @submit="onSubmit"
-    :schema="applicationSchema"
   >
-    <UFormField label="Company" name="company">
+    <UFormField label="Company" name="company" required>
       <UInput
         v-model="form.company"
-        placeholder="Enter company name"
+        placeholder="e.g. Cloudflare"
         class="w-full"
+        :disabled="isSubmitting"
       />
     </UFormField>
-    <UFormField label="Position" name="position">
+
+    <UFormField label="Position" name="position" required>
       <UInput
         v-model="form.position"
-        placeholder="Enter position name"
+        placeholder="e.g. Security Engineer"
         class="w-full"
+        :disabled="isSubmitting"
       />
     </UFormField>
-    <UFormField label="Applied Date" name="appliedDate">
-      <UInput
-        v-model="form.appliedDate"
-        placeholder="Enter applied date"
-        class="w-full"
-        type="date"
-      />
-    </UFormField>
-    <UFormField label="Status" name="status">
-      <USelect v-model="form.status" :items="[...statuses]" class="w-full" />
-    </UFormField>
-    <div class="flex justify-end gap-2">
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <UFormField label="Applied date" name="appliedDate" required>
+        <UInput
+          v-model="form.appliedDate"
+          type="date"
+          class="w-full"
+          :disabled="isSubmitting"
+        />
+      </UFormField>
+
+      <UFormField label="Status" name="status" required>
+        <USelect
+          v-model="form.status"
+          :items="[...statuses]"
+          class="w-full"
+          :disabled="isSubmitting"
+        />
+      </UFormField>
+    </div>
+
+    <div class="flex justify-end gap-2 pt-2">
       <UButton
         color="neutral"
         variant="outline"
         type="button"
+        :disabled="isSubmitting"
         @click="emit('cancel')"
       >
         Cancel
       </UButton>
 
       <UButton type="submit" :loading="isSubmitting" :disabled="isSubmitting">
-        Save Application
+        {{ initialData ? "Save changes" : "Add application" }}
       </UButton>
     </div>
   </UForm>

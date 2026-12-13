@@ -6,4 +6,8 @@ export default defineNuxtRouteMiddleware(async () => {
   if (!user) {
     return navigateTo("/");
   }
+
+  if (!user.twoFactorEnabled) {
+    return navigateTo("/2fa/setup");
+  }
 });

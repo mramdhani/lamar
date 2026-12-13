@@ -1,2 +1,153 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Lime reads well on dark; use a deeper shade in light mode for contrast */
+:root {
+  --ui-primary: var(--ui-color-primary-700);
+  --ui-radius: 0.5rem;
+}
+
+.dark {
+  --ui-primary: var(--ui-color-primary-400);
+  --ui-bg: var(--ui-color-neutral-950);
+  --ui-bg-muted: var(--ui-color-neutral-900);
+  --ui-bg-elevated: var(--ui-color-neutral-900);
+}
+
+html {
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--ui-primary) 30%, transparent);
+}
+
+/* ── Building blocks ──────────────────────────────────────────────────── */
+
+/* Small mono label used above headings and in cards */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+/* Fine dot grid; faded with a mask so it never competes with content */
+.dot-grid {
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in oklab, var(--ui-text) 14%, transparent) 1px,
+    transparent 0
+  );
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse at top left, #000 20%, transparent 75%);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hairline panel used across the app */
+.panel {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  border-radius: calc(var(--ui-radius) * 1.5);
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────── */
+/* Static by default; motion is opted in only when the user allows it. */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes grow-x {
+  from {
+    scale: 0 1;
+  }
+}
+
+@keyframes grow-y {
+  from {
+    scale: 1 0;
+  }
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    scale: 1;
+  }
+  50% {
+    opacity: 0;
+    scale: 2.2;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 0.6s var(--ease-out-soft) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+
+  .fade-in {
+    animation: fade 0.5s ease-out both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+
+  .grow-x {
+    transform-origin: left center;
+    animation: grow-x 0.9s var(--ease-out-soft) both;
+    animation-delay: calc(var(--i, 0) * 70ms);
+  }
+
+  .grow-y {
+    transform-origin: bottom center;
+    animation: grow-y 0.8s var(--ease-out-soft) both;
+    animation-delay: calc(var(--i, 0) * 50ms);
+  }
+
+  .pulse-ring {
+    animation: soft-pulse 2.4s ease-out infinite;
+  }
+
+  /* Route changes (View Transitions API, progressive enhancement) */
+  ::view-transition-old(root) {
+    animation: 160ms ease-in both fade reverse;
+  }
+
+  ::view-transition-new(root) {
+    animation: 320ms var(--ease-out-soft) both rise;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

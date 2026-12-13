@@ -1,11 +1,15 @@
 import { pool } from "./db";
 import { generateToken, hashToken } from "./token";
-import type { RowDataPacket } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
 
 interface SessionUser extends RowDataPacket {
+  sessionId: number;
   userId: number;
   name: string;
   email: string;
+  emailVerifiedAt: Date;
+  totpEnabledAt: Date | null;
+  expiresAt: Date;
 }
 
 export const createSession = async (userId: number) => {
@@ -47,9 +51,13 @@ export const validateSession = async (token: string) => {
 
   const [users] = await pool.execute<SessionUser[]>(
     `SELECT
+      s.id AS sessionId,
+      s.expires_at AS expiresAt,
       u.id AS userId,
       u.name,
-      u.email
+      u.email,
+      u.email_verified_at AS emailVerifiedAt,
+      u.totp_enabled_at AS totpEnabledAt
     FROM sessions s
     INNER JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
@@ -62,6 +70,7 @@ export const validateSession = async (token: string) => {
 
   return users[0] ?? null;
 };
+
 export const revokeSession = async (token: string) => {
   if (!/^[a-f0-9]{64}$/.test(token)) {
     return;
@@ -76,4 +85,35 @@ export const revokeSession = async (token: string) => {
        AND revoked_at IS NULL`,
     [tokenHash],
   );
+};
+
+/** Revokes every active session of a user except the one in use */
+export const revokeOtherSessions = async (
+  userId: number,
+  currentSessionId: number,
+) => {
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE sessions
+     SET revoked_at = NOW()
+     WHERE user_id = ?
+       AND id <> ?
+       AND revoked_at IS NULL
+       AND expires_at > NOW()`,
+    [userId, currentSessionId],
+  );
+
+  return result.affectedRows;
+};
+
+export const countActiveSessions = async (userId: number) => {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT COUNT(*) AS active
+     FROM sessions
+     WHERE user_id = ?
+       AND revoked_at IS NULL
+       AND expires_at > NOW()`,
+    [userId],
+  );
+
+  return Number(rows[0]?.active ?? 0);
 };

@@ -102,3 +102,43 @@ export const loginRequestSchema = loginSchema.extend({
 });
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+// ── Two-factor authentication ────────────────────────────────────────────
+
+export const totpCodeSchema = z
+  .string({ error: "Verification code is required" })
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app");
+
+export const recoveryCodeSchema = z
+  .string({ error: "Recovery code is required" })
+  .trim()
+  .min(10, "Invalid recovery code")
+  .max(32, "Invalid recovery code");
+
+export const totpVerifySchema = z.object({
+  code: totpCodeSchema,
+});
+
+export type TotpVerifyInput = z.infer<typeof totpVerifySchema>;
+
+export const twoFactorChallengeSchema = z.union([
+  z.object({ code: totpCodeSchema }),
+  z.object({ recoveryCode: recoveryCodeSchema }),
+]);
+
+export type TwoFactorChallengeInput = z.infer<typeof twoFactorChallengeSchema>;
+
+export const resetTwoFactorSchema = z.object({
+  password: z
+    .string({ error: "Password is required" })
+    .min(1, "Password is required")
+    .max(128, "Password is too long"),
+  code: z
+    .string({ error: "Verification code is required" })
+    .trim()
+    .min(6, "Enter a 6-digit code or a recovery code")
+    .max(32, "Invalid code"),
+});
+
+export type ResetTwoFactorInput = z.infer<typeof resetTwoFactorSchema>;

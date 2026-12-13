@@ -4,6 +4,6 @@ export default defineNuxtRouteMiddleware(async () => {
   const user = await fetchUser();
 
   if (user) {
-    return navigateTo("/dashboard");
+    return navigateTo(user.twoFactorEnabled ? "/dashboard" : "/2fa/setup");
   }
 });

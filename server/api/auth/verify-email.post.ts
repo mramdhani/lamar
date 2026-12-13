@@ -2,8 +2,20 @@ import { verifyEmailSchema } from "#shared/schemas/auth";
 import { pool } from "../../utils/db";
 import { hashToken } from "../../utils/token";
 import type { RowDataPacket } from "mysql2";
+import {
+  consumeRateLimit,
+  getClientIp,
+  verifyEmailIpLimiter,
+} from "../../utils/rate-limit";
 
 export default defineEventHandler(async (event) => {
+  await consumeRateLimit(
+    event,
+    verifyEmailIpLimiter,
+    getClientIp(event),
+    "Too many verification attempts",
+  );
+
   // 1. Validate request
   const body = await readBody(event);
   const result = verifyEmailSchema.safeParse(body);

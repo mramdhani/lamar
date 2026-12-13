@@ -3,48 +3,49 @@ import {
   resendVerificationSchema,
   type ResendVerificationInput,
 } from "#shared/schemas/auth";
-
-import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
+import type { FormSubmitEvent } from "@nuxt/ui";
 import { FetchError } from "ofetch";
+
 definePageMeta({
   layout: "auth",
+  authFlow: "signup",
+  authStep: 3,
 });
 
 const toast = useToast();
-
 const isSubmitting = ref(false);
 const turnstileToken = ref("");
 const turnstileRef = useTemplateRef("turnstile");
 
-const fields: AuthFormField[] = [
-  {
-    name: "email",
-    type: "email",
-    label: "Email",
-    placeholder: "Enter your email",
-    required: true,
-  },
-];
+const form = reactive<ResendVerificationInput>({
+  email: "",
+});
+
+const { isRateLimited, formattedTime, startCountdown } = useRateLimitCountdown(
+  "lamar:rate-limit:resend-verification",
+);
 
 const onSubmit = async (event: FormSubmitEvent<ResendVerificationInput>) => {
-  if (isSubmitting.value || !turnstileToken.value) return;
+  if (isSubmitting.value || !turnstileToken.value || isRateLimited.value) {
+    return;
+  }
 
   isSubmitting.value = true;
 
   try {
-    const response = await $fetch<{
-      success: boolean;
-      message: string;
-    }>("/api/auth/resend-verification", {
-      method: "POST",
-      body: {
-        ...event.data,
-        turnstileToken: turnstileToken.value,
+    const response = await $fetch<{ success: boolean; message: string }>(
+      "/api/auth/resend-verification",
+      {
+        method: "POST",
+        body: {
+          ...event.data,
+          turnstileToken: turnstileToken.value,
+        },
       },
-    });
+    );
 
     toast.add({
-      title: "Verification request received",
+      title: "Request received",
       description: response.message,
       color: "success",
       icon: "i-lucide-circle-check",
@@ -69,14 +70,12 @@ const onSubmit = async (event: FormSubmitEvent<ResendVerificationInput>) => {
         case 429: {
           const retryAfter = Number(error.data?.data?.retryAfter);
 
-          const minutes = Math.ceil(retryAfter / 60);
+          if (Number.isFinite(retryAfter) && retryAfter > 0) {
+            startCountdown(retryAfter);
+          }
 
-          title = "Too many attempts";
-          description =
-            Number.isFinite(minutes) && minutes > 0
-              ? `Please try again in ${minutes} minute(s).`
-              : "Please wait before trying again.";
-
+          title = "Too many requests";
+          description = "Please wait before requesting another link.";
           break;
         }
 
@@ -111,21 +110,42 @@ const onSubmit = async (event: FormSubmitEvent<ResendVerificationInput>) => {
 </script>
 
 <template>
-  <UCard>
-    <UAuthForm
-      :schema="resendVerificationSchema"
-      :fields="fields"
-      :loading="isSubmitting"
-      title="Resend verification email"
-      description="Enter your email address to request a new verification link."
-      icon="i-lucide-mail"
-      :submit="{
-        label: 'Resend Verification Email',
-        disabled: !turnstileToken || isSubmitting,
-      }"
-      @submit="onSubmit"
-    >
-      <template #validation>
+  <div>
+    <AuthHeading
+      eyebrow="Email verification"
+      title="Resend verification link"
+      description="Enter your email address. Any previous unused link will be revoked automatically."
+    />
+
+    <div class="space-y-4">
+      <UAlert
+        v-if="isRateLimited"
+        color="warning"
+        variant="soft"
+        icon="i-lucide-shield-alert"
+        title="Too many requests"
+        :description="`Rate limit active. Try again in ${formattedTime}.`"
+      />
+
+      <UForm
+        :schema="resendVerificationSchema"
+        :state="form"
+        class="rise space-y-5"
+        style="--i: 3"
+        @submit="onSubmit"
+      >
+        <UFormField label="Email" name="email" required>
+          <UInput
+            v-model="form.email"
+            type="email"
+            placeholder="you@example.com"
+            autocomplete="email"
+            size="lg"
+            class="w-full"
+            :disabled="isSubmitting || isRateLimited"
+          />
+        </UFormField>
+
         <NuxtTurnstile
           ref="turnstile"
           v-model="turnstileToken"
@@ -136,13 +156,31 @@ const onSubmit = async (event: FormSubmitEvent<ResendVerificationInput>) => {
           }"
           class="w-full"
         />
-      </template>
 
-      <template #footer>
-        <NuxtLink to="/" class="text-primary font-medium">
-          Back to Sign In
-        </NuxtLink>
-      </template>
-    </UAuthForm>
-  </UCard>
+        <UButton
+          type="submit"
+          size="lg"
+          block
+          :loading="isSubmitting"
+          :disabled="!turnstileToken || isSubmitting || isRateLimited"
+        >
+          {{
+            isRateLimited
+              ? `Try again in ${formattedTime}`
+              : "Send verification link"
+          }}
+        </UButton>
+      </UForm>
+    </div>
+
+    <p class="rise mt-8 text-center text-sm text-muted" style="--i: 4">
+      Remembered or already verified?
+      <NuxtLink
+        to="/"
+        class="font-medium text-highlighted underline decoration-(--ui-border-accented) underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+      >
+        Back to sign in
+      </NuxtLink>
+    </p>
+  </div>
 </template>

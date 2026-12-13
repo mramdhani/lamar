@@ -10,33 +10,42 @@
 - **Argon2id Hashing**: Passwords are hashed using `@node-rs/argon2` (`Algorithm.Argon2id`, `memoryCost: 19456`, `timeCost: 2`, `parallelism: 1`).
 - **Timing-Attack Mitigation**: During login, unknown email addresses are verified against a precomputed `DUMMY_PASSWORD_HASH` so response times remain consistent and do not leak account existence.
 
-### 2. Token & Session Security
+### 2. Two-Factor Authentication (TOTP / RFC 6238)
+- **Zero-Dependency RFC 6238 TOTP**: Implemented directly with `node:crypto` (HMAC-SHA1, 6 digits, 30-second step, `timingSafeEqual`), compatible with Google Authenticator, 1Password, and Authy.
+- **AES-256-GCM Encryption at Rest**: Shared TOTP secrets are encrypted with `aes-256-gcm` (`v1.<iv>.<tag>.<ciphertext>`) using per-account Additional Authenticated Data (`user:<id>:totp`) to prevent cross-account ciphertext substitution.
+- **Replay Protection**: Stores the last accepted time step (`totp_last_used_step`) with a conditional atomic `UPDATE` so a valid 6-digit code cannot be replayed within the same 30-second window.
+- **Mandatory Enrollment & Pending Challenge**: Password login for 2FA-enabled accounts issues an opaque `HttpOnly` (`SameSite=Strict`, path `/api/auth/2fa`) challenge token in Redis (5-minute TTL, max 5 attempts) — no session cookie is created until TOTP or a recovery code succeeds.
+- **Single-Use Recovery Codes**: Generates 10 high-entropy backup codes (`xxxxx-xxxxx`), displays them once with copy/download actions, and stores only SHA-256 hashes in `user_recovery_codes`.
+
+### 3. Token & Session Security
 - **High-Entropy Tokens**: Session and email verification tokens are generated with 32 cryptographically random bytes (`crypto.randomBytes(32)`, 256-bit entropy).
 - **Hashed Storage**: Plaintext tokens are never stored in the database; only their **SHA-256 digests** are persisted in `sessions` and `email_verification_tokens`.
 - **Hardened Session Cookies**: Sessions use `HttpOnly`, `SameSite=Lax`, and `Secure` (in production) cookies (`lamar_session`, 7-day default lifetime) backed by server-side expiration, revocation (`revoked_at`), and email-verification checks.
 
-### 3. Bot Protection (Cloudflare Turnstile)
+### 4. Bot Protection (Cloudflare Turnstile)
 - Integrated on registration, login, and verification-resend forms via `@nuxtjs/turnstile`.
 - Server-side verification against Cloudflare's `siteverify` endpoint validates `success`, `hostname` (`expectedHostname`), and route-specific `action` (`register`, `login`, `resend_verification`).
 
-### 4. Distributed Rate Limiting (Redis)
+### 5. Distributed Rate Limiting (Redis)
 - Powered by `ioredis` (`enableOfflineQueue: false`) and `rate-limiter-flexible` (`RateLimiterRedis`).
 - **Fail-Closed Behavior**: Auth endpoints return `503 Service temporarily unavailable` if Redis is unreachable rather than bypassing brute-force protection.
 - **Per-IP & Per-Account Limits** (15-minute window / 15-minute block):
   - Registration: `5` attempts per IP
   - Login: `10` attempts per IP and `5` attempts per SHA-256-hashed email (email counter resets on successful login)
+  - Two-Factor Verification & Settings: `10` attempts per IP and `10` attempts per user ID
+  - Email Verification: `20` attempts per IP
   - Resend Verification: `3` attempts per IP and `3` attempts per SHA-256-hashed email
-- Returns `Retry-After` headers and persists a client-side countdown state on login.
+- Returns `Retry-After` headers and persists a client-side countdown state.
 
-### 5. CSRF Protection
+### 6. CSRF Protection
 - Dedicated Nitro server middleware (`server/middleware/csrf.ts`) inspects all state-changing `/api/*` requests (`POST`, `PUT`, `DELETE`, etc.) and enforces an exact `Origin` match against the configured `appUrl`.
 
-### 6. Transactional Email Verification & Anti-Enumeration
+### 7. Transactional Email Verification & Anti-Enumeration
 - Verification and token rotation execute inside database transactions with `SELECT ... FOR UPDATE` row locking to prevent race conditions.
 - Tokens expire after 30 minutes, and requesting a new verification link revokes prior unused tokens.
 - The resend-verification endpoint returns a generic response regardless of account existence or verification state.
 
-### 7. Input Validation & Authorization
+### 8. Input Validation & Authorization
 - Shared **Zod** schemas (`shared/schemas/`) validate payloads on both client and server.
 - Protected endpoints enforce `requireAuth(event)` and scope all CRUD queries with `WHERE id = ? AND user_id = ?` to prevent IDOR.
 
@@ -56,9 +65,9 @@
 
 ## Roadmap
 
-- [ ] **TOTP Two-Factor Authentication (2FA)**: RFC 6238 authenticator setup with QR code, **AES-256-GCM** encrypted TOTP secrets at rest, Redis-backed pending MFA login challenge, and hashed backup recovery codes.
+- [x] **TOTP Two-Factor Authentication (2FA)**: RFC 6238 authenticator setup with QR code, **AES-256-GCM** encrypted TOTP secrets at rest, Redis-backed pending MFA login challenge, and hashed backup recovery codes.
 - [ ] **Password Reset Flow**: Tokenized forgot/reset password flow protected by Turnstile (`forgot_password`) and rate limiting.
-- [ ] **Hardening & Cleanup**: Add rate limiting to email verification endpoints and restrict/remove development test routes (`db-test`, `redis-test`, `hash-test`).
+- [ ] **Cleanup**: Restrict or remove development test routes (`db-test`, `redis-test`, `hash-test`) for production deployments.
 
 ---
 
@@ -82,10 +91,13 @@
    ```bash
    cp .env.example .env
    ```
-   Fill in your local database, Redis, SMTP, app URL, and Turnstile credentials in `.env`.
+   Generate a 32-byte base64 key for `NUXT_TOTP_ENCRYPTION_KEY` (`openssl rand -base64 32`) and fill in your local database, Redis, SMTP, app URL, and Turnstile credentials in `.env`.
    > `.env` is ignored by Git—never commit real secrets or API keys.
 
-3. **Start the development server:**
+3. **Initialize the database:**
+   Run `database/schema.sql` for a fresh database (or `database/migrations/001_add_totp.sql` on an existing database).
+
+4. **Start the development server:**
    ```bash
    npm run dev
    ```

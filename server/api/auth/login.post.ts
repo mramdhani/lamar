@@ -1,52 +1,30 @@
 import { loginRequestSchema } from "#shared/schemas/auth";
-import { RateLimiterRes } from "rate-limiter-flexible";
+import type { LoginResponse } from "#shared/types/auth";
+import type { RowDataPacket } from "mysql2";
 import { verifyTurnstile } from "../../utils/turnstile";
-import { loginIpLimiter, loginEmailLimiter } from "../../utils/rate-limit";
+import {
+  loginIpLimiter,
+  loginEmailLimiter,
+  consumeRateLimit,
+  resetRateLimit,
+  getClientIp,
+} from "../../utils/rate-limit";
 import { pool } from "../../utils/db";
 import { hashToken } from "../../utils/token";
-import type { RowDataPacket } from "mysql2";
 import { verifyPassword, DUMMY_PASSWORD_HASH } from "../../utils/password";
 import { createSession } from "../../utils/session";
 import { setSessionCookie } from "../../utils/session-cookie";
+import { createMfaChallenge } from "../../utils/mfa-challenge";
 
-export default defineEventHandler(async (event) => {
-  // 1. Identify client IP
-  const ip = getRequestIP(event, {
-    xForwardedFor: import.meta.dev,
-  });
+export default defineEventHandler(async (event): Promise<LoginResponse> => {
+  setResponseHeader(event, "Cache-Control", "no-store");
 
-  if (!ip) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Unable to identify client",
-    });
-  }
+  // 1. Identify client & IP rate limiting
+  const ip = getClientIp(event);
 
-  // 2. IP rate limiting
-  try {
-    await loginIpLimiter.consume(ip);
-  } catch (error) {
-    if (error instanceof RateLimiterRes) {
-      const retryAfter = Math.ceil(error.msBeforeNext / 1000);
+  await consumeRateLimit(event, loginIpLimiter, ip, "Too many login attempts");
 
-      setResponseHeader(event, "Retry-After", retryAfter);
-
-      throw createError({
-        statusCode: 429,
-        statusMessage: "Too many login attempts",
-        data: { retryAfter },
-      });
-    }
-
-    console.error("Login rate limiter unavailable");
-
-    throw createError({
-      statusCode: 503,
-      statusMessage: "Service temporarily unavailable",
-    });
-  }
-
-  // 3. Validate request
+  // 2. Validate request
   const body = await readBody(event);
   const result = loginRequestSchema.safeParse(body);
 
@@ -60,7 +38,7 @@ export default defineEventHandler(async (event) => {
 
   const { email, password, turnstileToken } = result.data;
 
-  // 4. Verify Turnstile
+  // 3. Verify Turnstile
   const verification = await verifyTurnstile(turnstileToken, "login").catch(
     () => {
       throw createError({
@@ -77,38 +55,22 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  // 5. Email rate limiting
+  // 4. Per-account rate limiting (keyed by email hash, never plaintext)
   const emailHash = hashToken(email);
 
-  try {
-    await loginEmailLimiter.consume(emailHash);
-  } catch (error) {
-    if (error instanceof RateLimiterRes) {
-      const retryAfter = Math.ceil(error.msBeforeNext / 1000);
+  await consumeRateLimit(
+    event,
+    loginEmailLimiter,
+    emailHash,
+    "Too many login attempts",
+  );
 
-      setResponseHeader(event, "Retry-After", retryAfter);
-
-      throw createError({
-        statusCode: 429,
-        statusMessage: "Too many login attempts",
-        data: { retryAfter },
-      });
-    }
-
-    console.error("Email rate limiter unavailable");
-
-    throw createError({
-      statusCode: 503,
-      statusMessage: "Service temporarily unavailable",
-    });
-  }
-
-  // 6. Find user by email
+  // 5. Find user by email
   const [users] = await pool
     .execute<RowDataPacket[]>(
-      `SELECT id, name, email, password_hash, email_verified_at
-     FROM users
-     WHERE email = ?`,
+      `SELECT id, name, email, password_hash, email_verified_at, totp_enabled_at
+       FROM users
+       WHERE email = ?`,
       [email],
     )
     .catch(() => {
@@ -122,7 +84,7 @@ export default defineEventHandler(async (event) => {
 
   const user = users[0];
 
-  // 7. Verify password
+  // 6. Verify password (dummy hash keeps timing constant for unknown emails)
   const passwordHash = user?.password_hash ?? DUMMY_PASSWORD_HASH;
 
   const isPasswordValid = await verifyPassword(password, passwordHash).catch(
@@ -143,7 +105,7 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  // 8. Check email verification status
+  // 7. Check email verification status
   if (!user.email_verified_at) {
     throw createError({
       statusCode: 403,
@@ -154,6 +116,29 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  await resetRateLimit(loginEmailLimiter, emailHash);
+
+  // 8. Second factor: no session until the TOTP challenge is passed
+  if (user.totp_enabled_at) {
+    try {
+      await createMfaChallenge(event, user.id);
+    } catch {
+      console.error("Failed to create two-factor challenge");
+
+      throw createError({
+        statusCode: 503,
+        statusMessage: "Service temporarily unavailable",
+      });
+    }
+
+    return {
+      success: true,
+      mfaRequired: true,
+      message: "Two-factor verification required",
+    };
+  }
+
+  // 9. Account without 2FA yet → session that can only be used to enroll
   try {
     const session = await createSession(user.id);
 
@@ -167,16 +152,9 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  try {
-    await loginEmailLimiter.delete(emailHash);
-  } catch {
-    console.error("Failed to reset login email rate limiter");
-  }
-
-  setResponseHeader(event, "Cache-Control", "no-store");
-
   return {
     success: true,
+    mfaRequired: false,
     message: "Login successful",
   };
 });

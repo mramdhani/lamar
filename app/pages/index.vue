@@ -1,55 +1,43 @@
 <script setup lang="ts">
 import { loginSchema, type LoginInput } from "#shared/schemas/auth";
-import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
+import type { LoginResponse } from "#shared/types/auth";
+import type { FormSubmitEvent } from "@nuxt/ui";
 import { FetchError } from "ofetch";
 
 definePageMeta({
   layout: "auth",
   middleware: "guest",
+  authFlow: "signin",
+  authStep: 2,
 });
 
-const isSubmitting = ref(false);
+const toast = useToast();
 const turnstileToken = ref("");
 const turnstileRef = useTemplateRef("turnstile");
 
-const toast = useToast();
+const isSubmitting = ref(false);
+const showPassword = ref(false);
 const isEmailNotVerified = ref(false);
+
+const form = reactive<LoginInput>({
+  email: "",
+  password: "",
+});
 
 const { isRateLimited, formattedTime, startCountdown } = useRateLimitCountdown(
   "lamar:rate-limit:login",
 );
 
-const fields: AuthFormField[] = [
-  {
-    name: "email",
-    type: "email",
-    label: "Email",
-    placeholder: "Enter your email",
-    required: true,
-  },
-  {
-    name: "password",
-    type: "password",
-    label: "Password",
-    placeholder: "Enter your password",
-    required: true,
-  },
-];
-
 const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
   if (isSubmitting.value || !turnstileToken.value || isRateLimited.value) {
     return;
   }
-  if (isSubmitting.value || !turnstileToken.value) return;
 
   isSubmitting.value = true;
   isEmailNotVerified.value = false;
 
   try {
-    const response = await $fetch<{
-      success: boolean;
-      message: string;
-    }>("/api/auth/login", {
+    const response = await $fetch<LoginResponse>("/api/auth/login", {
       method: "POST",
       body: {
         ...event.data,
@@ -57,15 +45,19 @@ const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
       },
     });
 
+    if (response.mfaRequired) {
+      await navigateTo("/2fa/verify");
+      return;
+    }
+
     toast.add({
-      title: "Login successful",
-      description: response.message,
+      title: "Password verified",
+      description: "Complete two-factor setup to finish signing in.",
       color: "success",
+      icon: "i-lucide-shield-check",
     });
 
-    await navigateTo("/dashboard", {
-      replace: true,
-    });
+    await navigateTo("/2fa/setup", { replace: true });
   } catch (error) {
     let title = "Something went wrong";
     let description = "Please try again later.";
@@ -91,7 +83,6 @@ const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
         case 403:
           if (error.data?.data?.code === "EMAIL_NOT_VERIFIED") {
             isEmailNotVerified.value = true;
-
             title = "Email verification required";
             description = "Please verify your email before signing in.";
           }
@@ -106,7 +97,6 @@ const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
 
           title = "Too many login attempts";
           description = "Please wait before trying again.";
-
           break;
         }
 
@@ -143,68 +133,115 @@ const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
 </script>
 
 <template>
-  <UCard>
-    <UAuthForm
-      :schema="loginSchema"
-      :fields="fields"
-      :loading="isSubmitting"
+  <div>
+    <AuthHeading
+      eyebrow="Sign in · Step 1 of 2"
       title="Welcome back"
-      description="Sign in to manage your job applications."
-      icon="i-lucide-log-in"
-      :submit="{
-        label: isRateLimited ? `Try again in ${formattedTime}` : 'Sign In',
-        disabled: !turnstileToken || isSubmitting || isRateLimited,
-      }"
-      @submit="onSubmit"
-    >
-      <template #password-hint>
-        <span class="text-muted text-sm"> Forgot password? </span>
-      </template>
+      description="Enter your credentials. If two-factor auth is active, you'll confirm with your authenticator next."
+    />
 
-      <template #validation>
-        <UAlert
-          v-if="isRateLimited"
-          color="warning"
-          variant="soft"
-          icon="i-lucide-shield-alert"
-          title="Too many login attempts"
-          :description="`For security reasons, please try again in ${formattedTime}.`"
-        />
-        <UAlert
-          v-if="isEmailNotVerified"
-          color="warning"
-          variant="soft"
-          icon="i-lucide-mail-warning"
-          title="Email not verified"
-          description="Please verify your email address before signing in."
-          :actions="[
-            {
-              label: 'Resend Verification Email',
-              color: 'warning',
-              variant: 'outline',
-              to: '/resend-verification',
-            },
-          ]"
-        />
+    <div class="space-y-4">
+      <UAlert
+        v-if="isRateLimited"
+        color="warning"
+        variant="soft"
+        icon="i-lucide-shield-alert"
+        title="Too many login attempts"
+        :description="`Rate limit active. Try again in ${formattedTime}.`"
+      />
 
-        <NuxtTurnstile
-          ref="turnstile"
-          v-model="turnstileToken"
-          :options="{
-            size: 'flexible',
-            theme: 'auto',
-            action: 'login',
-          }"
-          class="w-full"
-        />
-      </template>
+      <UAlert
+        v-if="isEmailNotVerified"
+        color="warning"
+        variant="soft"
+        icon="i-lucide-mail-warning"
+        title="Email not verified"
+        description="Verify your email address before signing in."
+        :actions="[
+          {
+            label: 'Resend link',
+            color: 'warning',
+            variant: 'outline',
+            to: '/resend-verification',
+          },
+        ]"
+      />
 
-      <template #footer>
-        Don't have an account?
-        <NuxtLink to="/register" class="text-primary font-medium">
-          Sign up
-        </NuxtLink>
-      </template>
-    </UAuthForm>
-  </UCard>
+      <UForm
+        :schema="loginSchema"
+        :state="form"
+        class="rise space-y-5"
+        style="--i: 3"
+        @submit="onSubmit"
+      >
+        <UFormField label="Email" name="email" required>
+          <UInput
+            v-model="form.email"
+            type="email"
+            placeholder="you@example.com"
+            autocomplete="email"
+            size="lg"
+            class="w-full"
+            :disabled="isSubmitting || isRateLimited"
+          />
+        </UFormField>
+
+        <UFormField label="Password" name="password" required>
+          <UInput
+            v-model="form.password"
+            :type="showPassword ? 'text' : 'password'"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            size="lg"
+            class="w-full"
+            :disabled="isSubmitting || isRateLimited"
+          >
+            <template #trailing>
+              <UButton
+                color="neutral"
+                variant="link"
+                size="xs"
+                :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                @click="showPassword = !showPassword"
+              />
+            </template>
+          </UInput>
+        </UFormField>
+
+        <div class="pt-1">
+          <NuxtTurnstile
+            ref="turnstile"
+            v-model="turnstileToken"
+            :options="{
+              size: 'flexible',
+              theme: 'auto',
+              action: 'login',
+            }"
+            class="w-full"
+          />
+        </div>
+
+        <UButton
+          type="submit"
+          size="lg"
+          block
+          :loading="isSubmitting"
+          :disabled="!turnstileToken || isSubmitting || isRateLimited"
+        >
+          {{ isRateLimited ? `Try again in ${formattedTime}` : "Continue" }}
+        </UButton>
+      </UForm>
+    </div>
+
+    <p class="rise mt-8 text-center text-sm text-muted" style="--i: 4">
+      New here?
+      <NuxtLink
+        to="/register"
+        class="font-medium text-highlighted underline decoration-(--ui-border-accented) underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+      >
+        Create an account
+      </NuxtLink>
+    </p>
+  </div>
 </template>

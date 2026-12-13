@@ -7,10 +7,22 @@ export const statuses = [
   "Rejected",
 ] as const;
 
+export type ApplicationStatus = (typeof statuses)[number];
+
 export const applicationSchema = z.object({
-  company: z.string().trim().min(1, "Company is required"),
-  position: z.string().trim().min(1, "Position is required"),
-  appliedDate: z.string().min(1, "Applied Date is required"),
+  company: z
+    .string()
+    .trim()
+    .min(1, "Company is required")
+    .max(150, "Company name is too long"),
+  position: z
+    .string()
+    .trim()
+    .min(1, "Position is required")
+    .max(150, "Position is too long"),
+  appliedDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Applied Date is required"),
   status: z.enum(statuses),
 });
 
