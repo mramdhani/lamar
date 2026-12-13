@@ -193,8 +193,10 @@ onMounted(loadSetup);
       <AuthHeading
         eyebrow="Mandatory security · TOTP"
         title="Pair your authenticator"
-        description="Scan this QR code with Google Authenticator, 1Password, or Authy, then enter the 6-digit code."
+        description="Scan this QR code with your authenticator app, then enter the 6-digit code below."
       />
+
+      <AuthenticatorApps />
 
       <UAlert
         v-if="isRateLimited"
