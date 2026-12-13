@@ -1,8 +1,13 @@
 import { pool } from "../../utils/db";
 import { applicationSchema } from "#shared/schemas/application";
 import type { ResultSetHeader } from "mysql2";
+import { requireAuth } from "../../utils/auth";
 
 export default defineEventHandler(async (event) => {
+  setResponseHeader(event, "Cache-Control", "no-store");
+
+  const user = await requireAuth(event);
+
   const id = Number(getRouterParam(event, "id"));
 
   if (!Number.isSafeInteger(id) || id <= 0) {
@@ -31,8 +36,8 @@ export default defineEventHandler(async (event) => {
          position = ?,
          applied_date = ?,
          status = ?
-     WHERE id = ?`,
-    [company, position, appliedDate, status, id],
+     WHERE id = ? AND user_id = ?`,
+    [company, position, appliedDate, status, id, user.id],
   );
 
   if (response.affectedRows === 0) {

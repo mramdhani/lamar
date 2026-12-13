@@ -15,3 +15,6 @@ export const verifyPassword = async (
 ) => {
   return await verify(passwordHash, password);
 };
+
+export const DUMMY_PASSWORD_HASH =
+  "$argon2id$v=19$m=19456,t=2,p=1$g1mnRsFxnFwNQPlfTtWWRg$P0gyahAjp+fvJ5/nnesDd40KUDPcwl0anLiF2iUo3dg";

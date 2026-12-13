@@ -1,7 +1,9 @@
 <template>
   <div>
-    <UHeader title="Lamar" class="mb-4">
-      <!-- Header content -->
+    <UHeader title="Lamar">
+      <template #right>
+        <UserMenu />
+      </template>
     </UHeader>
 
     <UContainer>

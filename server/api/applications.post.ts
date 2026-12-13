@@ -1,7 +1,12 @@
 import { pool } from "../utils/db";
+import { requireAuth } from "../utils/auth";
 import { applicationSchema } from "#shared/schemas/application";
 
 export default defineEventHandler(async (event) => {
+  setResponseHeader(event, "Cache-Control", "no-store");
+
+  const user = await requireAuth(event);
+
   const body = await readBody(event);
 
   const result = applicationSchema.safeParse(body);
@@ -19,9 +24,9 @@ export default defineEventHandler(async (event) => {
   try {
     await pool.execute(
       `INSERT INTO applications
-        (company, position, applied_date, status)
-       VALUES (?, ?, ?, ?)`,
-      [company, position, appliedDate, status],
+        (user_id, company, position, applied_date, status)
+       VALUES (?, ?, ?, ?, ?)`,
+      [user.id, company, position, appliedDate, status],
     );
 
     setResponseStatus(event, 201);

@@ -5,7 +5,15 @@ import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
 
 definePageMeta({
   layout: "auth",
+  middleware: "guest",
 });
+
+type RegisterResponse = {
+  success: boolean;
+  emailSent: boolean;
+  message: string;
+};
+
 const toast = useToast();
 const turnstileToken = ref("");
 const turnstileRef = useTemplateRef("turnstile");
@@ -49,7 +57,7 @@ const onSubmit = async (event: FormSubmitEvent<RegisterInput>) => {
   isSubmitting.value = true;
 
   try {
-    await $fetch("/api/auth/register", {
+    const response = await $fetch<RegisterResponse>("/api/auth/register", {
       method: "POST",
       body: {
         ...event.data,
@@ -57,15 +65,24 @@ const onSubmit = async (event: FormSubmitEvent<RegisterInput>) => {
       },
     });
 
-    toast.add({
-      title: "Account created",
-      description:
-        "Your account has been created successfully. Please sign in.",
-      color: "success",
-      icon: "i-lucide-circle-check",
-    });
+    if (response.emailSent) {
+      toast.add({
+        title: "Account created",
+        description: "Please check your email to verify your account.",
+        color: "success",
+        icon: "i-lucide-circle-check",
+      });
+    } else {
+      toast.add({
+        title: "Account created",
+        description:
+          "We couldn't send your verification email. Please request a new verification link.",
+        color: "warning",
+        icon: "i-lucide-triangle-alert",
+      });
+    }
 
-    await navigateTo("/");
+    await navigateTo("/check-email");
   } catch (error) {
     let title = "Something went wrong";
     let description =

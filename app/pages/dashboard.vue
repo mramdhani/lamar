@@ -5,6 +5,10 @@ import type {
   ApplicationRecord,
 } from "#shared/schemas/application";
 
+definePageMeta({
+  middleware: "auth",
+});
+
 const toast = useToast();
 
 const {

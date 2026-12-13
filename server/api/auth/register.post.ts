@@ -1,21 +1,22 @@
 import { registerRequestSchema } from "#shared/schemas/auth";
-import { verifyTurnstile } from "../../utils/turnstile";
+import { RateLimiterRes } from "rate-limiter-flexible";
+import type { RowDataPacket, ResultSetHeader } from "mysql2";
 
 import { pool } from "../../utils/db";
 import { hashPassword } from "../../utils/password";
-import type { RowDataPacket } from "mysql2";
 import { registerLimiter } from "../../utils/rate-limit";
-import { RateLimiterRes } from "rate-limiter-flexible";
+import { verifyTurnstile } from "../../utils/turnstile";
+
+import {
+  createEmailVerificationToken,
+  sendVerificationEmail,
+} from "../../utils/email-verification";
 
 export default defineEventHandler(async (event) => {
+  // 1. Identify client IP
   const ip = getRequestIP(event, {
     xForwardedFor: import.meta.dev,
   });
-
-  console.log("Request IP:", ip);
-  console.log("Socket IP:", event.node.req.socket.remoteAddress);
-  console.log("Forwarded IP:", getHeader(event, "x-forwarded-for"));
-  console.log("Real IP:", getHeader(event, "x-real-ip"));
 
   if (!ip) {
     throw createError({
@@ -24,6 +25,7 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  // 2. Rate limiting
   try {
     await registerLimiter.consume(ip);
   } catch (error) {
@@ -49,8 +51,8 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  // 3. Request validation
   const body = await readBody(event);
-
   const result = registerRequestSchema.safeParse(body);
 
   if (!result.success) {
@@ -63,6 +65,7 @@ export default defineEventHandler(async (event) => {
 
   const { name, email, password, turnstileToken } = result.data;
 
+  // 4. Turnstile verification
   const verification = await verifyTurnstile(turnstileToken, "register").catch(
     () => {
       throw createError({
@@ -79,10 +82,17 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  const [users] = await pool.execute<RowDataPacket[]>(
-    "SELECT id FROM users WHERE email = ?",
-    [email],
-  );
+  // 5. Check existing email
+  const [users] = await pool
+    .execute<RowDataPacket[]>("SELECT id FROM users WHERE email = ?", [email])
+    .catch(() => {
+      console.error("Failed to check existing email");
+
+      throw createError({
+        statusCode: 500,
+        statusMessage: "Failed to register user",
+      });
+    });
 
   if (users.length > 0) {
     throw createError({
@@ -91,18 +101,45 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  // 6. Create user and verification token
+  let token: string;
+
   try {
-    await pool.execute(
-      `INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`,
-      [name, email, await hashPassword(password)],
-    );
+    const passwordHash = await hashPassword(password);
+    const connection = await pool.getConnection();
 
-    setResponseStatus(event, 201);
+    let connectionUsable = true;
 
-    return {
-      success: true,
-      message: "User successfully registered",
-    };
+    try {
+      await connection.beginTransaction();
+
+      const [response] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO users (name, email, password_hash)
+         VALUES (?, ?, ?)`,
+        [name, email, passwordHash],
+      );
+
+      const userId = response.insertId;
+
+      token = await createEmailVerificationToken(connection, userId);
+
+      await connection.commit();
+    } catch (error) {
+      try {
+        await connection.rollback();
+      } catch {
+        connectionUsable = false;
+        connection.destroy();
+
+        console.error("Failed to rollback registration transaction");
+      }
+
+      throw error;
+    } finally {
+      if (connectionUsable) {
+        connection.release();
+      }
+    }
   } catch (error) {
     if (
       error instanceof Error &&
@@ -115,11 +152,33 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    console.error("Failed to register user", error);
+    console.error("Failed to register user");
 
     throw createError({
       statusCode: 500,
       statusMessage: "Failed to register user",
     });
   }
+
+  // 7. Send verification email
+  let emailSent = false;
+
+  try {
+    await sendVerificationEmail(email, token);
+
+    emailSent = true;
+  } catch {
+    console.error("Failed to send verification email");
+  }
+
+  // 8. Return registration response
+  setResponseStatus(event, 201);
+
+  return {
+    success: true,
+    emailSent,
+    message: emailSent
+      ? "Account created. Please verify your email."
+      : "Account created, but verification email could not be sent.",
+  };
 });

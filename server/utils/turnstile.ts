@@ -4,7 +4,11 @@ type TurnstileResponse = {
   action?: string;
   "error-codes"?: string[];
 };
-type TurnstileAction = "register" | "login" | "forgot_password";
+type TurnstileAction =
+  | "register"
+  | "login"
+  | "forgot_password"
+  | "resend_verification";
 
 export const verifyTurnstile = async (
   token: string,

@@ -1,8 +1,14 @@
 import { pool } from "../utils/db";
+import { requireAuth } from "../utils/auth";
 
-export default defineEventHandler(async () => {
+export default defineEventHandler(async (event) => {
+  setResponseHeader(event, "Cache-Control", "no-store");
+
+  const user = await requireAuth(event);
+
   try {
-    const [rows] = await pool.execute(`
+    const [rows] = await pool.execute(
+      `
       SELECT
         id,
         company,
@@ -10,8 +16,11 @@ export default defineEventHandler(async () => {
         DATE_FORMAT(applied_date, '%Y-%m-%d') AS appliedDate,
         status
       FROM applications
+      WHERE user_id = ?
       ORDER BY id DESC
-    `);
+      `,
+      [user.id],
+    );
 
     return rows;
   } catch (error) {

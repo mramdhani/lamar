@@ -39,7 +39,7 @@ export const registerSchema = z
 
 export const registerRequestSchema = registerSchema.safeExtend({
   turnstileToken: z
-    .string()
+    .string({ error: "Security verification is required" })
     .min(1, "Security verification is required")
     .max(2048, "Invalid security token"),
 });
@@ -47,3 +47,58 @@ export const registerRequestSchema = registerSchema.safeExtend({
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
 export type RegisterInput = z.infer<typeof registerSchema>;
+
+export const verifyEmailSchema = z.object({
+  token: z
+    .string({ error: "Verification token is required" })
+    .length(64, "Invalid verification token")
+    .regex(/^[a-f0-9]+$/, "Invalid verification token"),
+});
+
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+
+export const resendVerificationSchema = z.object({
+  email: z
+    .string({ error: "Email is required" })
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address")
+    .max(254, "Email is too long"),
+});
+
+export const resendVerificationRequestSchema = resendVerificationSchema.extend({
+  turnstileToken: z
+    .string({ error: "Security verification is required" })
+    .min(1, "Security verification is required")
+    .max(2048, "Invalid security token"),
+});
+
+export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
+
+export type ResendVerificationRequest = z.infer<
+  typeof resendVerificationRequestSchema
+>;
+
+export const loginSchema = z.object({
+  email: z
+    .string({ error: "Email is required" })
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address")
+    .max(254, "Email is too long"),
+
+  password: z
+    .string({ error: "Password is required" })
+    .min(1, "Password is required")
+    .max(128, "Password is too long"),
+});
+
+export type LoginInput = z.infer<typeof loginSchema>;
+export const loginRequestSchema = loginSchema.extend({
+  turnstileToken: z
+    .string({ error: "Security verification is required" })
+    .min(1, "Security verification is required")
+    .max(2048, "Invalid security token"),
+});
+
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
