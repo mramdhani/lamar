@@ -1,0 +1,26 @@
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+
+# Dependencies & build artifacts
+node_modules
+.nuxt
+.output
+.nitro
+.cache
+.data
+dist
+
+# Environment & secrets — never bake into Docker images
+.env
+.env.*
+!.env.example
+
+# Logs & docs
+logs
+*.log
+README.md
+deploy

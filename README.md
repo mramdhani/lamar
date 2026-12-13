@@ -104,6 +104,17 @@
    ```
    The app will be available at `http://localhost:3000`.
 
+### Production Deployment (Docker Compose + Nginx)
+
+The repository includes a multi-stage `Dockerfile`, a hardened `docker-compose.yml` (app bound to `127.0.0.1:3000`, MariaDB and Redis on an internal Docker network only, auto-seeded from `database/schema.sql`), and a sample Nginx config in `deploy/nginx-lamar.conf`.
+
+```bash
+cp .env.example .env
+# Fill in production secrets, NUXT_APP_URL=https://your-domain, NUXT_TRUST_PROXY=true,
+# NUXT_TURNSTILE_EXPECTED_HOSTNAME=your-domain, and NUXT_TOTP_ENCRYPTION_KEY
+docker compose up -d --build
+```
+
 ---
 
 ## Project Structure

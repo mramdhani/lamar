@@ -1,0 +1,80 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lamar-app
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - .env
+    environment:
+      NUXT_DB_HOST: db
+      NUXT_DB_PORT: 3306
+      NUXT_REDIS_HOST: redis
+      NUXT_REDIS_PORT: 6379
+    ports:
+      # Bind to localhost only — expose publicly through Nginx/Caddy with TLS
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - lamar_internal
+
+  db:
+    image: mariadb:11
+    container_name: lamar-db
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD is required}
+      MARIADB_DATABASE: ${NUXT_DB_NAME:-lamar}
+      MARIADB_USER: ${NUXT_DB_USER:?NUXT_DB_USER is required}
+      MARIADB_PASSWORD: ${NUXT_DB_PASSWORD:?NUXT_DB_PASSWORD is required}
+    volumes:
+      - lamar_db_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lamar_internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: lamar-redis
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - sh
+      - -c
+      - 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"; else exec redis-server --appendonly yes; fi'
+    environment:
+      REDIS_PASSWORD: ${NUXT_REDIS_PASSWORD:-}
+    volumes:
+      - lamar_redis_data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli -a "$$REDIS_PASSWORD" ping; else redis-cli ping; fi'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lamar_internal
+
+volumes:
+  lamar_db_data:
+  lamar_redis_data:
+
+networks:
+  lamar_internal:
+    driver: bridge
