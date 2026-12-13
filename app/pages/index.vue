@@ -187,6 +187,14 @@ const onSubmit = async (event: FormSubmitEvent<LoginInput>) => {
         </UFormField>
 
         <UFormField label="Password" name="password" required>
+          <template #hint>
+            <NuxtLink
+              to="/forgot-password"
+              class="text-xs text-muted transition-colors hover:text-primary"
+            >
+              Forgot password?
+            </NuxtLink>
+          </template>
           <UInput
             v-model="form.password"
             :type="showPassword ? 'text' : 'password'"

@@ -1,6 +1,7 @@
 import { resendVerificationRequestSchema } from "#shared/schemas/auth";
 import { RateLimiterRes } from "rate-limiter-flexible";
 import {
+  getClientIp,
   resendVerificationIpLimiter,
   resendVerificationEmailLimiter,
 } from "../../utils/rate-limit";
@@ -16,16 +17,7 @@ import {
 
 export default defineEventHandler(async (event) => {
   // 1. Get client IP
-  const ip = getRequestIP(event, {
-    xForwardedFor: import.meta.dev,
-  });
-
-  if (!ip) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Unable to identify client",
-    });
-  }
+  const ip = getClientIp(event);
 
   // 2. IP rate limiting
   try {

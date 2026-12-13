@@ -33,6 +33,8 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     appUrl: "",
+    // Set NUXT_TRUST_PROXY=true when deployed behind Nginx / Cloudflare
+    trustProxy: false,
 
     // MariaDB Configuration
     dbHost: "",

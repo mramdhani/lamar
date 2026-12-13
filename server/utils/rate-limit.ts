@@ -72,6 +72,30 @@ export const twoFactorUserLimiter = new RateLimiterRedis({
   blockDuration: 15 * 60,
 });
 
+export const forgotPasswordIpLimiter = new RateLimiterRedis({
+  storeClient: redis,
+  keyPrefix: "lamar:rate-limit:forgot-password:ip",
+  points: 3,
+  duration: 15 * 60,
+  blockDuration: 15 * 60,
+});
+
+export const forgotPasswordEmailLimiter = new RateLimiterRedis({
+  storeClient: redis,
+  keyPrefix: "lamar:rate-limit:forgot-password:email",
+  points: 3,
+  duration: 15 * 60,
+  blockDuration: 15 * 60,
+});
+
+export const resetPasswordIpLimiter = new RateLimiterRedis({
+  storeClient: redis,
+  keyPrefix: "lamar:rate-limit:reset-password:ip",
+  points: 10,
+  duration: 15 * 60,
+  blockDuration: 15 * 60,
+});
+
 /**
  * Consumes one point or throws 429 (limited) / 503 (Redis unavailable).
  * Failing closed means brute-force protection can't be bypassed by taking
@@ -116,8 +140,9 @@ export const resetRateLimit = async (limiter: RateLimiterRedis, key: string) => 
 };
 
 export const getClientIp = (event: H3Event) => {
+  const config = useRuntimeConfig(event);
   const ip = getRequestIP(event, {
-    xForwardedFor: import.meta.dev,
+    xForwardedFor: import.meta.dev || Boolean(config.trustProxy),
   });
 
   if (!ip) {

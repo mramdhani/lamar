@@ -142,3 +142,62 @@ export const resetTwoFactorSchema = z.object({
 });
 
 export type ResetTwoFactorInput = z.infer<typeof resetTwoFactorSchema>;
+
+// ── Forgot & reset password ──────────────────────────────────────────────
+
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string({ error: "Email is required" })
+    .trim()
+    .toLowerCase()
+    .email("Invalid email address")
+    .max(254, "Email is too long"),
+});
+
+export const forgotPasswordRequestSchema = forgotPasswordSchema.extend({
+  turnstileToken: z
+    .string({ error: "Security verification is required" })
+    .min(1, "Security verification is required")
+    .max(2048, "Invalid security token"),
+});
+
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ForgotPasswordRequest = z.infer<typeof forgotPasswordRequestSchema>;
+
+export const resetPasswordTokenSchema = z.object({
+  token: z
+    .string({ error: "Reset token is required" })
+    .length(64, "Invalid reset token")
+    .regex(/^[a-f0-9]+$/, "Invalid reset token"),
+});
+
+export const resetPasswordSchema = z
+  .object({
+    password: z
+      .string({ error: "Password is required" })
+      .min(8, "Password must contain at least 8 characters")
+      .max(128, "Password is too long"),
+
+    confirmPassword: z
+      .string({ error: "Confirm Password is required" })
+      .min(1, "Confirm Password is required"),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+    when(payload) {
+      return z
+        .object({
+          password: z.string(),
+          confirmPassword: z.string().min(1),
+        })
+        .safeParse(payload.value).success;
+    },
+  });
+
+export const resetPasswordRequestSchema = resetPasswordSchema.safeExtend({
+  token: resetPasswordTokenSchema.shape.token,
+});
+
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ResetPasswordRequest = z.infer<typeof resetPasswordRequestSchema>;

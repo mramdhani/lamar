@@ -40,10 +40,11 @@
 ### 6. CSRF Protection
 - Dedicated Nitro server middleware (`server/middleware/csrf.ts`) inspects all state-changing `/api/*` requests (`POST`, `PUT`, `DELETE`, etc.) and enforces an exact `Origin` match against the configured `appUrl`.
 
-### 7. Transactional Email Verification & Anti-Enumeration
-- Verification and token rotation execute inside database transactions with `SELECT ... FOR UPDATE` row locking to prevent race conditions.
-- Tokens expire after 30 minutes, and requesting a new verification link revokes prior unused tokens.
-- The resend-verification endpoint returns a generic response regardless of account existence or verification state.
+### 7. Transactional Email Verification & Password Reset
+- Verification and password reset execute inside database transactions with `SELECT ... FOR UPDATE` row locking to prevent race conditions.
+- Email verification tokens expire after 30 minutes; password reset tokens expire after 15 minutes. Requesting a new link revokes all prior unused tokens.
+- Both `resend-verification` and `forgot-password` return generic anti-enumeration responses.
+- Completing a password reset automatically revokes **all active sessions** for the user while keeping TOTP 2FA intact.
 
 ### 8. Input Validation & Authorization
 - Shared **Zod** schemas (`shared/schemas/`) validate payloads on both client and server.
@@ -63,11 +64,11 @@
 
 ---
 
-## Roadmap
+## Completed Security Milestones
 
 - [x] **TOTP Two-Factor Authentication (2FA)**: RFC 6238 authenticator setup with QR code, **AES-256-GCM** encrypted TOTP secrets at rest, Redis-backed pending MFA login challenge, and hashed backup recovery codes.
-- [ ] **Password Reset Flow**: Tokenized forgot/reset password flow protected by Turnstile (`forgot_password`) and rate limiting.
-- [ ] **Cleanup**: Restrict or remove development test routes (`db-test`, `redis-test`, `hash-test`) for production deployments.
+- [x] **Password Reset Flow**: Tokenized forgot/reset password flow (15-minute TTL, `FOR UPDATE` locking, Turnstile `forgot_password`, Redis rate limiting, and full session revocation on reset).
+- [x] **Production Hardening**: Removed development test routes and added `NUXT_TRUST_PROXY` support for reverse-proxy deployments (Nginx / Cloudflare).
 
 ---
 

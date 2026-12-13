@@ -4,7 +4,7 @@ import type { RowDataPacket, ResultSetHeader } from "mysql2";
 
 import { pool } from "../../utils/db";
 import { hashPassword } from "../../utils/password";
-import { registerLimiter } from "../../utils/rate-limit";
+import { getClientIp, registerLimiter } from "../../utils/rate-limit";
 import { verifyTurnstile } from "../../utils/turnstile";
 
 import {
@@ -14,16 +14,7 @@ import {
 
 export default defineEventHandler(async (event) => {
   // 1. Identify client IP
-  const ip = getRequestIP(event, {
-    xForwardedFor: import.meta.dev,
-  });
-
-  if (!ip) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: "Unable to identify client",
-    });
-  }
+  const ip = getClientIp(event);
 
   // 2. Rate limiting
   try {
